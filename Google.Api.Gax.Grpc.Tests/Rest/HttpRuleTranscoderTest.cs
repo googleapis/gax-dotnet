@@ -21,11 +21,6 @@ namespace Google.Api.Gax.Grpc.Rest.Tests;
 
 public class HttpRuleTranscoderTest
 {
-    private static readonly List<string> SkippedTranscodingTests = new()
-    {
-        "UriEncoding_EncodedPunctuation", // We percent-encode more than is strictly necessary.
-    };
-
     private static TestFile s_testFile = LoadTestFile();
     public static IEnumerable<object[]> Tests => s_testFile.Tests
         .Select(t => new object[] { new SerializableTest(t) });
@@ -39,12 +34,11 @@ public class HttpRuleTranscoderTest
         return TestFile.Parser.ParseJson(json);
     }
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(Tests))]
     public void Transcode(SerializableTest testWrapper)
     {
         var test = testWrapper.Test;
-        Skip.If(SkippedTranscodingTests.Contains(test.Name));
 
         var rule = test.RuleCase switch
         {
