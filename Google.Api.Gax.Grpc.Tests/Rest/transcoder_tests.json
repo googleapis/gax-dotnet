@@ -574,7 +574,7 @@
       },
       "success": {
         "method": "GET",
-        "uri": "/abc/-_.~0123456789abcxyzABCXYZ"
+        "uri": "/abc/%23%21%22%24%25%5E%26%2A%28%29"
       }
     },
     {
