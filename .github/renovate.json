@@ -22,6 +22,16 @@
       ],
       "allowedVersions": "<9.0.0",
       "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Disable major updates for .NET monorepo packages and SDKs",
+      "extends": [
+        "monorepo:dotnet"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ],
   "schedule": ["before 8am"],
