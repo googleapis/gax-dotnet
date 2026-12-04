@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.16.1](https://github.com/googleapis/gax-dotnet/compare/Google.Api.Gax-4.16.0...Google.Api.Gax-4.16.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* Update Google.Apis.Auth minimum version to 1.79.0 ([f17bb03](https://github.com/googleapis/gax-dotnet/commit/f17bb03690b3408f33e5f7bd5e41281ddce3fb56))
+
 ## [4.16.0](https://github.com/googleapis/gax-dotnet/compare/Google.Api.Gax-4.15.2...Google.Api.Gax-4.16.0) (2026-11-02)
 
 
