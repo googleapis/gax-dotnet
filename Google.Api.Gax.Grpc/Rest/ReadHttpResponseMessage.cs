@@ -96,6 +96,9 @@ namespace Google.Api.Gax.Grpc.Rest
             return new Metadata { { RpcExceptionExtensions.StatusDetailsTrailerName, _rpcStatus.ToByteArray() } };
         }
 
+        internal static bool IsRedirectStatusCode(HttpStatusCode statusCode) =>
+            (int) statusCode >= 300 && (int) statusCode < 400;
+
         /// <summary>
         /// Create an RPC status from the HTTP status code, attempting to parse the
         /// content as an Rpc.Status if the HTTP status indicates a failure.
@@ -106,6 +109,14 @@ namespace Google.Api.Gax.Grpc.Rest
             if (grpcStatusCode == StatusCode.OK)
             {
                 return new Rpc.Status { Code = (int) grpcStatusCode };
+            }
+            if (IsRedirectStatusCode(statusCode))
+            {
+                return new Rpc.Status
+                {
+                    Code = (int) grpcStatusCode,
+                    Message = $"Unexpected HTTP status code {(int) statusCode}."
+                };
             }
             try
             {

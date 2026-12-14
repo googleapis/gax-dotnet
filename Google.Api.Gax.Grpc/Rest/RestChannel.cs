@@ -227,10 +227,18 @@ namespace Google.Api.Gax.Grpc.Rest
             try
             {
                 HttpResponseMessage httpResponseMessage = await msgTask.ConfigureAwait(false);
+                if (ReadHttpResponseMessage.IsRedirectStatusCode(httpResponseMessage.StatusCode))
+                {
+                    // Avoid reading response content on unexpected redirects.
+                    httpResponseMessage.Content?.Dispose();
+                    return new ReadHttpResponseMessage(httpResponseMessage, "");
+                }
 
                 try
                 {
-                    string content = await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    string content = httpResponseMessage.Content is null
+                        ? ""
+                        : await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
                     return new ReadHttpResponseMessage(httpResponseMessage, content);
                 }
                 catch (Exception ex)
