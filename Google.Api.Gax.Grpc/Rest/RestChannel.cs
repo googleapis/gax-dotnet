@@ -23,6 +23,10 @@ namespace Google.Api.Gax.Grpc.Rest
     /// The channel is aware of which APIs it supports, so that it's able to perform the
     /// appropriate request translation.
     /// </summary>
+    /// <remarks>
+    /// By default, this channel creates an <see cref="HttpClient"/> with automatic HTTP redirects disabled.
+    /// Any custom <see cref="HttpClient"/> passed to this channel should also disable automatic HTTP redirects.
+    /// </remarks>
     internal sealed class RestChannel : ChannelBase
     {
         private static readonly string RestVersion = new VersionHeaderBuilder()
@@ -62,18 +66,46 @@ namespace Google.Api.Gax.Grpc.Rest
         }
 
         // Internal for testing.
+        internal static HttpClientHandler CreateDefaultHttpClientHandler()
+        {
+            var handler = new HttpClientHandler();
+            try
+            {
+                if (handler.SupportsRedirectConfiguration)
+                {
+                    handler.AllowAutoRedirect = false;
+                }
+                return handler;
+            }
+            catch
+            {
+                handler.Dispose();
+                throw;
+            }
+        }
+
+        // Internal for testing.
         internal static HttpClient CreateDefaultHttpClient(Uri baseAddress)
         {
             GaxPreconditions.CheckNotNull(baseAddress, nameof(baseAddress));
-            var client = new HttpClient();
+            var handler = CreateDefaultHttpClientHandler();
+            HttpClient client = null;
             try
             {
+                client = new HttpClient(handler);
                 client.BaseAddress = baseAddress;
                 return client;
             }
             catch
             {
-                client.Dispose();
+                if (client is not null)
+                {
+                    client.Dispose();
+                }
+                else
+                {
+                    handler.Dispose();
+                }
                 throw;
             }
         }

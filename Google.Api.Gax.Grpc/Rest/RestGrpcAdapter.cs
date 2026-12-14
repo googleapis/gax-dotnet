@@ -13,6 +13,9 @@ namespace Google.Api.Gax.Grpc.Rest
     /// Implementation of <see cref="GrpcAdapter"/> that uses HTTP/1.1 and JSON,
     /// but via a gRPC <see cref="CallInvoker"/>.
     /// </summary>
+    /// <remarks>
+    /// Channels created by this adapter disable automatic HTTP redirects by default.
+    /// </remarks>
     public sealed class RestGrpcAdapter : GrpcAdapter
     {
         // TODO: Is it okay for this to be static? Probably...
