@@ -1,0 +1,365 @@
+/*
+ * Copyright 2026 Google LLC
+ * Use of this source code is governed by a BSD-style
+ * license that can be found in the LICENSE file or at
+ * https://developers.google.com/open-source/licenses/bsd
+ */
+
+using Google.Protobuf;
+using Google.Protobuf.Reflection;
+using Grpc.Core;
+using System;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace Google.Api.Gax.Grpc.Rest.Tests;
+
+public class RestChannelTest
+{
+    private const string ServicePackage = "google.showcase.v1beta1";
+    private const string RedirectServiceFullName = $"{ServicePackage}.RedirectTestService";
+    private const string ResumableUploadServiceFullName = $"{ServicePackage}.ResumableUploadService";
+
+    private static readonly Marshaller<SimpleRequest> s_requestMarshaller =
+        Marshallers.Create<SimpleRequest>(req => req.ToByteArray(), SimpleRequest.Parser.ParseFrom);
+
+    private static readonly Marshaller<SimpleResponse> s_responseMarshaller =
+        Marshallers.Create<SimpleResponse>(res => res.ToByteArray(), SimpleResponse.Parser.ParseFrom);
+
+    private static readonly Method<SimpleRequest, SimpleResponse> s_unaryGetMethod = new(
+        MethodType.Unary,
+        RedirectServiceFullName,
+        "UnaryGet",
+        s_requestMarshaller,
+        s_responseMarshaller);
+
+    private static readonly Method<SimpleRequest, SimpleResponse> s_unaryPostMethod = new(
+        MethodType.Unary,
+        RedirectServiceFullName,
+        "UnaryPost",
+        s_requestMarshaller,
+        s_responseMarshaller);
+
+    private static readonly Method<SimpleRequest, SimpleResponse> s_serverStreamingMethod = new(
+        MethodType.ServerStreaming,
+        RedirectServiceFullName,
+        "ServerStream",
+        s_requestMarshaller,
+        s_responseMarshaller);
+
+    private static readonly Method<SimpleRequest, SimpleResponse> s_resumableUploadMethod = new(
+        MethodType.Unary,
+        ResumableUploadServiceFullName,
+        "UploadMedia",
+        s_requestMarshaller,
+        s_responseMarshaller);
+
+    private static readonly FileDescriptor s_testFileDescriptor = CreateTestFileDescriptor();
+    private static readonly ApiMetadata s_apiMetadata = new(ServicePackage, new[] { s_testFileDescriptor });
+
+    private static FileDescriptor CreateTestFileDescriptor()
+    {
+        var unaryGet = new MethodDescriptorProto
+        {
+            Name = "UnaryGet",
+            InputType = ".google.api.gax.grpc.rest.tests.SimpleRequest",
+            OutputType = ".google.api.gax.grpc.rest.tests.SimpleResponse",
+            Options = new MethodOptions()
+        };
+        unaryGet.Options.SetExtension(AnnotationsExtensions.Http, new HttpRule { Get = "/v1/{name}" });
+
+        var unaryPost = new MethodDescriptorProto
+        {
+            Name = "UnaryPost",
+            InputType = ".google.api.gax.grpc.rest.tests.SimpleRequest",
+            OutputType = ".google.api.gax.grpc.rest.tests.SimpleResponse",
+            Options = new MethodOptions()
+        };
+        unaryPost.Options.SetExtension(AnnotationsExtensions.Http, new HttpRule { Post = "/v1/items", Body = "*" });
+
+        var serverStream = new MethodDescriptorProto
+        {
+            Name = "ServerStream",
+            InputType = ".google.api.gax.grpc.rest.tests.SimpleRequest",
+            OutputType = ".google.api.gax.grpc.rest.tests.SimpleResponse",
+            ServerStreaming = true,
+            Options = new MethodOptions()
+        };
+        serverStream.Options.SetExtension(AnnotationsExtensions.Http, new HttpRule { Post = "/v1/stream", Body = "*" });
+
+        var uploadMedia = new MethodDescriptorProto
+        {
+            Name = "UploadMedia",
+            InputType = ".google.api.gax.grpc.rest.tests.SimpleRequest",
+            OutputType = ".google.api.gax.grpc.rest.tests.SimpleResponse",
+            Options = new MethodOptions()
+        };
+        uploadMedia.Options.SetExtension(AnnotationsExtensions.Http, new HttpRule { Post = "/v1beta1/media/upload", Body = "*" });
+
+        var fileProto = new FileDescriptorProto
+        {
+            Name = "redirect_test_service.proto",
+            Package = ServicePackage,
+            Dependency = { TestServiceReflection.Descriptor.Name, HttpRule.Descriptor.File.Name },
+            Service =
+            {
+                new ServiceDescriptorProto
+                {
+                    Name = "RedirectTestService",
+                    Method = { unaryGet, unaryPost, serverStream }
+                },
+                new ServiceDescriptorProto
+                {
+                    Name = "ResumableUploadService",
+                    Method = { uploadMedia }
+                }
+            }
+        };
+
+        return FileDescriptor.FromGeneratedCode(
+            fileProto.ToByteArray(),
+            new[] { TestServiceReflection.Descriptor, HttpRule.Descriptor.File },
+            new GeneratedClrTypeInfo(null, null, null));
+    }
+
+    private static CallOptions CreateCallOptionsWithHeaders()
+    {
+        var headers = new Metadata
+        {
+            { "x-goog-api-key", "test-api-key" },
+            { "x-goog-user-project", "test-project" },
+            { "x-goog-encryption-key", "test-encryption-key" },
+            { "authorization", "Bearer test-bearer-token" }
+        };
+        return new CallOptions(headers: headers);
+    }
+
+    private static RestChannelScope CreateChannelScope(
+        Func<RecordedHttpRequest, HttpResponseMessage> responseFactory,
+        string endpoint = "https://origin-a.example/") =>
+        new RestChannelScope(responseFactory, endpoint);
+
+    private static HttpResponseMessage CreateRedirectResponse(int statusCode, string location, string body, string contentType = "text/html")
+    {
+        var response = new HttpResponseMessage((HttpStatusCode) statusCode)
+        {
+            Content = new StringContent(body, Encoding.UTF8, contentType)
+        };
+        response.Headers.TryAddWithoutValidation("Location", location);
+        return response;
+    }
+
+    [Fact]
+    public void CreateDefaultHttpClientHandler_DisablesAutoRedirect()
+    {
+        using var handler = RestChannel.CreateDefaultHttpClientHandler();
+        if (handler.SupportsRedirectConfiguration)
+        {
+            Assert.False(handler.AllowAutoRedirect);
+        }
+    }
+
+    [Fact]
+    public void CreateDefaultHttpClient_NullBaseAddress_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => RestChannel.CreateDefaultHttpClient(null));
+    }
+
+    [Fact]
+    public void CreateDefaultHttpClient_RelativeBaseAddress_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => RestChannel.CreateDefaultHttpClient(new Uri("/v1/relative", UriKind.Relative)));
+    }
+
+    [Fact]
+    public void CreateDefaultHttpClient_ValidBaseAddress_SetsBaseAddress()
+    {
+        var baseAddress = new Uri("https://origin-a.example/");
+        using var client = RestChannel.CreateDefaultHttpClient(baseAddress);
+        Assert.Equal(baseAddress, client.BaseAddress);
+    }
+
+    [Theory]
+    [InlineData(301)]
+    [InlineData(302)]
+    [InlineData(303)]
+    [InlineData(307)]
+    [InlineData(308)]
+    public async Task UnaryGet_RedirectResponse_DoesNotFollowRedirect(int statusCode)
+    {
+        const string targetUrl = "https://origin-b.example/redirected/resource?token=query-value";
+        const string redirectBody = "<html><body>Redirecting</body></html>";
+        using var scope = CreateChannelScope(_ => CreateRedirectResponse(statusCode, targetUrl, redirectBody));
+
+        var call = scope.Channel.CreateCallInvoker().AsyncUnaryCall(
+            s_unaryGetMethod, host: null, CreateCallOptionsWithHeaders(), new SimpleRequest { Name = "item1" });
+
+        var ex = await Assert.ThrowsAsync<RpcException>(() => call.ResponseAsync);
+        Assert.Equal(StatusCode.Unknown, ex.StatusCode);
+        Assert.Equal(StatusCode.Unknown, call.GetStatus().StatusCode);
+
+        var recordedRequest = Assert.Single(scope.Handler.Requests);
+        Assert.Equal(HttpMethod.Get, recordedRequest.Method);
+        Assert.Equal("test-api-key", recordedRequest.Headers["x-goog-api-key"]);
+        Assert.Equal("test-project", recordedRequest.Headers["x-goog-user-project"]);
+        Assert.Equal("test-encryption-key", recordedRequest.Headers["x-goog-encryption-key"]);
+        Assert.Equal("Bearer test-bearer-token", recordedRequest.Headers["authorization"]);
+    }
+
+    [Fact]
+    public async Task UnaryGet_SameOriginRelativeLocation_DoesNotFollowRedirect()
+    {
+        const string relativeTarget = "/v1/other-path";
+        const string redirectBody = "<html><body>Relative redirect</body></html>";
+        using var scope = CreateChannelScope(_ => CreateRedirectResponse(302, relativeTarget, redirectBody));
+
+        var call = scope.Channel.CreateCallInvoker().AsyncUnaryCall(
+            s_unaryGetMethod, host: null, CreateCallOptionsWithHeaders(), new SimpleRequest { Name = "item1" });
+
+        var ex = await Assert.ThrowsAsync<RpcException>(() => call.ResponseAsync);
+        Assert.Equal(StatusCode.Unknown, ex.StatusCode);
+        Assert.Single(scope.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(301)]
+    [InlineData(302)]
+    [InlineData(303)]
+    [InlineData(307)]
+    [InlineData(308)]
+    public async Task UnaryPost_RedirectResponse_DoesNotFollowRedirect(int statusCode)
+    {
+        const string targetUrl = "https://origin-b.example/redirected/items";
+        const string redirectBody = "<html><body>Moved permanently</body></html>";
+        using var scope = CreateChannelScope(_ => CreateRedirectResponse(statusCode, targetUrl, redirectBody));
+
+        var call = scope.Channel.CreateCallInvoker().AsyncUnaryCall(
+            s_unaryPostMethod, host: null, CreateCallOptionsWithHeaders(), new SimpleRequest { Name = "post-payload" });
+
+        var ex = await Assert.ThrowsAsync<RpcException>(() => call.ResponseAsync);
+        Assert.Equal(StatusCode.Unknown, ex.StatusCode);
+
+        var recordedRequest = Assert.Single(scope.Handler.Requests);
+        Assert.Equal(HttpMethod.Post, recordedRequest.Method);
+        Assert.Contains("post-payload", recordedRequest.Body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(301)]
+    [InlineData(302)]
+    [InlineData(303)]
+    [InlineData(307)]
+    [InlineData(308)]
+    public async Task ServerStreaming_RedirectResponse_DoesNotFollowRedirect(int statusCode)
+    {
+        const string targetUrl = "https://origin-b.example/redirected/stream";
+        const string redirectBody = "<html><body>Stream moved</body></html>";
+        using var scope = CreateChannelScope(_ => CreateRedirectResponse(statusCode, targetUrl, redirectBody));
+
+        using var call = scope.Channel.CreateCallInvoker().AsyncServerStreamingCall(
+            s_serverStreamingMethod, host: null, CreateCallOptionsWithHeaders(), new SimpleRequest { Name = "stream-item" });
+
+        var ex = await Assert.ThrowsAsync<RpcException>(() => call.ResponseStream.MoveNext(CancellationToken.None));
+        Assert.Equal(StatusCode.Unknown, ex.StatusCode);
+        Assert.Equal(StatusCode.Unknown, call.GetStatus().StatusCode);
+        Assert.Single(scope.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(302)]
+    [InlineData(307)]
+    [InlineData(308)]
+    public async Task ResumableUpload_Start_RedirectResponse_DoesNotFollowRedirect(int statusCode)
+    {
+        const string targetUrl = "https://origin-b.example/upload/redirected";
+        const string redirectBody = "<html><body>Redirect</body></html>";
+        using var scope = CreateChannelScope(_ => CreateRedirectResponse(statusCode, targetUrl, redirectBody));
+
+        var client = new ResumableUploadClient<SimpleRequest, SimpleResponse>((RestCallInvoker) scope.Channel.CreateCallInvoker(), s_resumableUploadMethod);
+
+        var ex = await Assert.ThrowsAsync<RpcException>(() => client.StartAsync(new SimpleRequest { Name = "upload-item" }, CreateCallOptionsWithHeaders()).ResponseAsync);
+        Assert.Equal(StatusCode.Unknown, ex.StatusCode);
+        Assert.Single(scope.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(302)]
+    [InlineData(307)]
+    [InlineData(308)]
+    public async Task ResumableUpload_ChunkUpload_RedirectResponse_DoesNotFollowRedirect(int statusCode)
+    {
+        const string targetUrl = "https://origin-b.example/upload/session123";
+        const string redirectBody = "<html><body>Redirect</body></html>";
+        using var scope = CreateChannelScope(_ => CreateRedirectResponse(statusCode, targetUrl, redirectBody));
+
+        var client = new ResumableUploadClient<SimpleRequest, SimpleResponse>((RestCallInvoker) scope.Channel.CreateCallInvoker(), s_resumableUploadMethod);
+        var chunk = new ResumableUploadChunk(Encoding.UTF8.GetBytes("chunk-payload"), bufferOffset: 0, count: 13, uploadOffset: 0);
+        var request = new ResumableUploadRequest(new Uri("https://origin-a.example/upload/session123"), chunk);
+
+        var ex = await Assert.ThrowsAsync<RpcException>(() => client.UploadChunkAsync(request, CreateCallOptionsWithHeaders()).ResponseAsync);
+        Assert.Equal(StatusCode.Unknown, ex.StatusCode);
+
+        var recordedRequest = Assert.Single(scope.Handler.Requests);
+        Assert.Equal("chunk-payload", recordedRequest.Body);
+    }
+
+    [Theory]
+    [InlineData(302)]
+    [InlineData(307)]
+    [InlineData(308)]
+    public async Task ResumableUpload_QueryOffset_RedirectResponse_DoesNotFollowRedirect(int statusCode)
+    {
+        const string targetUrl = "https://origin-b.example/upload/session123";
+        const string redirectBody = "<html><body>Redirect</body></html>";
+        using var scope = CreateChannelScope(_ => CreateRedirectResponse(statusCode, targetUrl, redirectBody));
+
+        var client = new ResumableUploadClient<SimpleRequest, SimpleResponse>((RestCallInvoker) scope.Channel.CreateCallInvoker(), s_resumableUploadMethod);
+        var request = new ResumableUploadRequest(new Uri("https://origin-a.example/upload/session123"));
+
+        var ex = await Assert.ThrowsAsync<RpcException>(() => client.QueryOffsetAsync(request, CreateCallOptionsWithHeaders()).ResponseAsync);
+        Assert.Equal(StatusCode.Unknown, ex.StatusCode);
+        Assert.Single(scope.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task CustomHttpClient_IsUsedByRestChannel()
+    {
+        using var scope = CreateChannelScope(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"name\":\"custom-ok\"}", Encoding.UTF8, "application/json")
+        });
+
+        var response = await scope.Channel.CreateCallInvoker().AsyncUnaryCall(
+            s_unaryGetMethod, host: null, default, new SimpleRequest { Name = "item1" }).ResponseAsync;
+
+        Assert.Equal("custom-ok", response.Name);
+        Assert.Single(scope.Handler.Requests);
+    }
+
+    private sealed class RestChannelScope : IDisposable
+    {
+        public RecordingHttpMessageHandler Handler { get; }
+        public HttpClient HttpClient { get; }
+        public RestChannel Channel { get; }
+
+        public RestChannelScope(Func<RecordedHttpRequest, HttpResponseMessage> responseFactory, string endpoint)
+        {
+            var baseAddress = new Uri(endpoint);
+            Handler = new RecordingHttpMessageHandler(responseFactory);
+            HttpClient = new HttpClient(Handler, disposeHandler: false);
+            HttpClient.BaseAddress = baseAddress;
+            var serviceCollection = RestServiceCollection.Create(s_apiMetadata);
+            Channel = new RestChannel(serviceCollection, endpoint, ChannelCredentials.Insecure, GrpcChannelOptions.Empty, HttpClient);
+        }
+
+        public void Dispose()
+        {
+            HttpClient.Dispose();
+            Handler.Dispose();
+        }
+    }
+}
