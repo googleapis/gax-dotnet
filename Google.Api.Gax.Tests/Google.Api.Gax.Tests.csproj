@@ -24,4 +24,8 @@
     <ProjectReference Include="..\Google.Api.Gax\Google.Api.Gax.csproj" />
     <ProjectReference Include="..\Google.Api.Gax.Testing\Google.Api.Gax.Testing.csproj" />
   </ItemGroup>
+
+  <ItemGroup Condition=" '$(TargetFramework)' == 'net462' ">
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
 </Project>
