@@ -8,8 +8,11 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 using System.Text;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Google.Api.Gax.Tests
@@ -328,6 +331,123 @@ namespace Google.Api.Gax.Tests
             using var restorer1 = new EnvironmentVariableRestorer(Platform.MetadataHostOverrideEnvironmentVariable, metadataHostEnv);
             using var restorer2 = new EnvironmentVariableRestorer(Platform.MetadataEmulatorHostEnvironmentVariable, metadataEmulatorEnv);
             Assert.Equal(expectedResult, Platform.GetEffectiveMetadataHost());
+        }
+
+        [Fact]
+        public void CreateMetadataHttpClientHandler_DisablesAutoRedirect()
+        {
+            using var handler = Platform.CreateMetadataHttpClientHandler();
+            if (handler.SupportsRedirectConfiguration)
+            {
+                Assert.False(handler.AllowAutoRedirect);
+            }
+        }
+
+        [Fact]
+        public async Task LoadMetadataAsync_NullMetadataUrl_ThrowsArgumentNullException()
+        {
+            await Assert.ThrowsAsync<ArgumentNullException>(() => Platform.LoadMetadataAsync(null));
+        }
+
+        [Theory]
+        [InlineData(300)]
+        [InlineData(301)]
+        [InlineData(302)]
+        [InlineData(303)]
+        [InlineData(304)]
+        [InlineData(307)]
+        [InlineData(308)]
+        public async Task LoadMetadataAsync_RedirectStatus_ReturnsNullAndDoesNotRetry(int statusCode)
+        {
+            DisposalTrackingContent createdContent = null;
+            using var handler = new RecordingHttpMessageHandler(_ =>
+            {
+                createdContent = new DisposalTrackingContent(statusCode == 304 ? string.Empty : "<html><body>Redirect</body></html>");
+                var response = new HttpResponseMessage((HttpStatusCode) statusCode)
+                {
+                    Content = createdContent
+                };
+                response.Headers.TryAddWithoutValidation("Location", "https://origin-b.example/computeMetadata/v1/?recursive=true");
+                response.Headers.TryAddWithoutValidation("Metadata-Flavor", "Google");
+                return response;
+            });
+
+            string result = await Platform.LoadMetadataAsync(
+                $"http://{Platform.DefaultMetadataHost}/computeMetadata/v1/?recursive=true",
+                () => new HttpClient(handler, disposeHandler: false));
+
+            Assert.Null(result);
+            Assert.NotNull(createdContent);
+            Assert.True(createdContent.IsDisposed);
+            var recordedRequest = Assert.Single(handler.Requests);
+            Assert.Equal(HttpMethod.Get, recordedRequest.Method);
+            Assert.Equal("Google", recordedRequest.Headers["Metadata-Flavor"]);
+        }
+
+        [Fact]
+        public async Task LoadMetadataAsync_ValidResponse_ReturnsBody()
+        {
+            const string expectedMetadata = "{\"project\":{\"projectId\":\"test-project\"}}";
+            using var handler = new RecordingHttpMessageHandler(_ =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(expectedMetadata, Encoding.UTF8, "application/json")
+                };
+                response.Headers.TryAddWithoutValidation("Metadata-Flavor", "Google");
+                return response;
+            });
+
+            string result = await Platform.LoadMetadataAsync(
+                $"http://{Platform.DefaultMetadataHost}/computeMetadata/v1/?recursive=true",
+                () => new HttpClient(handler, disposeHandler: false));
+
+            Assert.Equal(expectedMetadata, result);
+            Assert.Single(handler.Requests);
+        }
+
+        [Fact]
+        public async Task LoadMetadataAsync_TransientServerError_RetriesAndReturnsBody()
+        {
+            const string expectedMetadata = "{\"project\":{\"projectId\":\"test-project\"}}";
+            int attempt = 0;
+            using var handler = new RecordingHttpMessageHandler(_ =>
+            {
+                attempt++;
+                if (attempt == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+                }
+
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(expectedMetadata, Encoding.UTF8, "application/json")
+                };
+                response.Headers.TryAddWithoutValidation("Metadata-Flavor", "Google");
+                return response;
+            });
+
+            string result = await Platform.LoadMetadataAsync(
+                $"http://{Platform.DefaultMetadataHost}/computeMetadata/v1/?recursive=true",
+                () => new HttpClient(handler, disposeHandler: false));
+
+            Assert.Equal(expectedMetadata, result);
+            Assert.Equal(2, handler.Requests.Count);
+        }
+
+        private sealed class DisposalTrackingContent : StringContent
+        {
+            public bool IsDisposed { get; private set; }
+
+            public DisposalTrackingContent(string content) : base(content)
+            {
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                IsDisposed = true;
+                base.Dispose(disposing);
+            }
         }
     }
 }
