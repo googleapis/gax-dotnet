@@ -141,6 +141,10 @@ namespace Google.Api.Gax
             var handler = new HttpClientHandler();
             try
             {
+                if (handler.SupportsRedirectConfiguration)
+                {
+                    handler.AllowAutoRedirect = false;
+                }
 #if NETSTANDARD2_0_OR_GREATER
                 handler.ServerCertificateCustomValidationCallback = serverCertificateCustomValidationCallback;
 #elif NET462
