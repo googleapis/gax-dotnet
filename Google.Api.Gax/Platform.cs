@@ -51,7 +51,38 @@ namespace Google.Api.Gax
         private static Task<string> LoadMetadataAsync() =>
             LoadMetadataAsync($"http://{GetEffectiveMetadataHost()}/computeMetadata/v1/?recursive=true");
 
-        private static HttpClient CreateMetadataHttpClient() => new HttpClient();
+        // Internal for testing.
+        internal static HttpClientHandler CreateMetadataHttpClientHandler()
+        {
+            var handler = new HttpClientHandler();
+            try
+            {
+                if (handler.SupportsRedirectConfiguration)
+                {
+                    handler.AllowAutoRedirect = false;
+                }
+                return handler;
+            }
+            catch
+            {
+                handler.Dispose();
+                throw;
+            }
+        }
+
+        private static HttpClient CreateMetadataHttpClient()
+        {
+            var handler = CreateMetadataHttpClientHandler();
+            try
+            {
+                return new HttpClient(handler);
+            }
+            catch
+            {
+                handler.Dispose();
+                throw;
+            }
+        }
 
         // Internal for testing.
         internal static async Task<string> LoadMetadataAsync(string metadataUrl, Func<HttpClient> httpClientFactory = null)
@@ -79,6 +110,10 @@ namespace Google.Api.Gax
                             httpRequest.Headers.Add(metadataFlavorKey, metadataFlavorValue); // Required for any query.
                             using (var response = await httpClient.SendAsync(httpRequest, cts.Token).ConfigureAwait(false))
                             {
+                                if ((int) response.StatusCode >= 300 && (int) response.StatusCode < 400)
+                                {
+                                    return null;
+                                }
                                 if (response.StatusCode == HttpStatusCode.OK
                                     && response.Headers.TryGetValues(metadataFlavorKey, out var metadataValues)
                                     && metadataValues.Contains(metadataFlavorValue)
