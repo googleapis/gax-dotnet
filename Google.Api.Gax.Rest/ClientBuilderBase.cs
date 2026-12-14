@@ -116,6 +116,7 @@ namespace Google.Api.Gax.Rest
         /// will be used.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// If you want to use custom HTTP clients, for instance, if you need to set a proxy,
         /// you may do so by either
         /// <list type="bullet">
@@ -131,6 +132,11 @@ namespace Google.Api.Gax.Rest
         /// for more information.
         /// </item>
         /// </list>
+        /// </para>
+        /// <para>
+        /// Custom <see cref="IHttpClientFactory"/> implementations should disable automatic HTTP redirect
+        /// following on the underlying HTTP client or handler.
+        /// </para>
         /// </remarks>
         public IHttpClientFactory HttpClientFactory { get; set; }
 
