@@ -48,8 +48,15 @@ namespace Google.Api.Gax
         /// <returns>Execution platform information.</returns>
         public static Platform Instance() => InstanceAsync().Result;
 
-        private static async Task<string> LoadMetadataAsync()
+        private static Task<string> LoadMetadataAsync() =>
+            LoadMetadataAsync($"http://{GetEffectiveMetadataHost()}/computeMetadata/v1/?recursive=true");
+
+        private static HttpClient CreateMetadataHttpClient() => new HttpClient();
+
+        // Internal for testing.
+        internal static async Task<string> LoadMetadataAsync(string metadataUrl, Func<HttpClient> httpClientFactory = null)
         {
+            GaxPreconditions.CheckNotNull(metadataUrl, nameof(metadataUrl));
             const string metadataFlavorKey = "Metadata-Flavor";
             const string metadataFlavorValue = "Google";
             const int metadataServerPingAttempts = 3;
@@ -58,10 +65,9 @@ namespace Google.Api.Gax
             // a retry is fast.
             TimeSpan timeout = TimeSpan.FromMilliseconds(500);
 
-            var metadataUrl = $"http://{GetEffectiveMetadataHost()}/computeMetadata/v1/?recursive=true";
             // Using the built-in HttpClient, as we want bare bones functionality - we'll control retries.
             // Use the same one across all attempts, which may contribute to speedier retries.
-            using (var httpClient = new HttpClient())
+            using (var httpClient = (httpClientFactory ?? CreateMetadataHttpClient)())
             {
                 for (int i = 0; i < metadataServerPingAttempts; i++)
                 {
