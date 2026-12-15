@@ -67,17 +67,21 @@ namespace Google.Api.Gax
                 {
                     try
                     {
-                        var cts = new CancellationTokenSource(timeout);
-                        var httpRequest = new HttpRequestMessage(HttpMethod.Get, metadataUrl);
-                        httpRequest.Headers.Add(metadataFlavorKey, metadataFlavorValue); // Required for any query.
-                        var response = await httpClient.SendAsync(httpRequest, cts.Token).ConfigureAwait(false);
-                        if (response.StatusCode == HttpStatusCode.OK
-                            && response.Headers.TryGetValues(metadataFlavorKey, out var metadataValues)
-                            && metadataValues.Contains(metadataFlavorValue)
-                            && response.Content.Headers.ContentLength < maxContentLength)
+                        using (var cts = new CancellationTokenSource(timeout))
+                        using (var httpRequest = new HttpRequestMessage(HttpMethod.Get, metadataUrl))
                         {
-                            // Valid response from metadata server.
-                            return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            httpRequest.Headers.Add(metadataFlavorKey, metadataFlavorValue); // Required for any query.
+                            using (var response = await httpClient.SendAsync(httpRequest, cts.Token).ConfigureAwait(false))
+                            {
+                                if (response.StatusCode == HttpStatusCode.OK
+                                    && response.Headers.TryGetValues(metadataFlavorKey, out var metadataValues)
+                                    && metadataValues.Contains(metadataFlavorValue)
+                                    && response.Content.Headers.ContentLength < maxContentLength)
+                                {
+                                    // Valid response from metadata server.
+                                    return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                                }
+                            }
                         }
                     }
                     catch
