@@ -119,6 +119,13 @@ namespace Google.Api.Gax
                 };
             }
 
+            return await LoadKubernetesDataAsync(baseUrl, kubernetesNamespace, podName, kubernetesToken, kubernetesCaCert, mountInfo).ConfigureAwait(false);
+        }
+
+        // Internal for testing.
+        internal static HttpClientHandler CreateKubernetesHttpClientHandler(X509Certificate2 kubernetesCaCert)
+        {
+            GaxPreconditions.CheckNotNull(kubernetesCaCert, nameof(kubernetesCaCert));
             Func<HttpRequestMessage, X509Certificate2, X509Chain, SslPolicyErrors, bool> serverCertificateCustomValidationCallback =
                 (msg, cert, chain, errs) =>
                 {
@@ -132,26 +139,61 @@ namespace Google.Api.Gax
                     return chain.Build(cert) && chain.ChainElements[chain.ChainElements.Count - 1].Certificate.Thumbprint == kubernetesCaCert.Thumbprint;
                 };
             var handler = new HttpClientHandler();
-#if NETSTANDARD2_0_OR_GREATER
-            handler.ServerCertificateCustomValidationCallback = serverCertificateCustomValidationCallback;
-#elif NET462
-            // .NET 4.6.2 supposedly supports .NET Standard (which defines HttpClientHandler.ServerCertificateCustomValidationCallback),
-            // but doesn't actually have that property. On the othe hand, it's possible that we're using this build of the library due to
-            // targeting a later version of .NET Framework.
-            // Rather than adding another target just for this oddity, let's set the property by reflection if we can.
-            // If we can't, the HTTP call is likely to fail below, but we'll handle it in the same way as anything else.
-            var callbackProperty = typeof(HttpClientHandler).GetProperty("ServerCertificateCustomValidationCallback", BindingFlags.Instance | BindingFlags.Public);
-            if (callbackProperty?.CanWrite == true && callbackProperty.GetSetMethod().IsPublic)
+            try
             {
-                callbackProperty.SetValue(handler, serverCertificateCustomValidationCallback);
-            }
+#if NETSTANDARD2_0_OR_GREATER
+                handler.ServerCertificateCustomValidationCallback = serverCertificateCustomValidationCallback;
+#elif NET462
+                // .NET 4.6.2 supposedly supports .NET Standard (which defines HttpClientHandler.ServerCertificateCustomValidationCallback),
+                // but doesn't actually have that property. On the othe hand, it's possible that we're using this build of the library due to
+                // targeting a later version of .NET Framework.
+                // Rather than adding another target just for this oddity, let's set the property by reflection if we can.
+                // If we can't, the HTTP call is likely to fail below, but we'll handle it in the same way as anything else.
+                var callbackProperty = typeof(HttpClientHandler).GetProperty("ServerCertificateCustomValidationCallback", BindingFlags.Instance | BindingFlags.Public);
+                if (callbackProperty?.CanWrite == true && callbackProperty.GetSetMethod().IsPublic)
+                {
+                    callbackProperty.SetValue(handler, serverCertificateCustomValidationCallback);
+                }
 #else
 #error Unsupported platform
 #endif
+                return handler;
+            }
+            catch
+            {
+                handler.Dispose();
+                throw;
+            }
+        }
+
+        private static HttpClient CreateKubernetesHttpClient(X509Certificate2 kubernetesCaCert)
+        {
+            var handler = CreateKubernetesHttpClientHandler(kubernetesCaCert);
+            try
+            {
+                return new HttpClient(handler);
+            }
+            catch
+            {
+                handler.Dispose();
+                throw;
+            }
+        }
+
+        // Internal for testing.
+        internal static async Task<KubernetesData> LoadKubernetesDataAsync(
+            string baseUrl, string kubernetesNamespace, string podName, string kubernetesToken,
+            X509Certificate2 kubernetesCaCert, string[] mountInfo, Func<HttpClient> httpClientFactory = null)
+        {
+            GaxPreconditions.CheckNotNull(baseUrl, nameof(baseUrl));
+            GaxPreconditions.CheckNotNull(kubernetesNamespace, nameof(kubernetesNamespace));
+            GaxPreconditions.CheckNotNull(podName, nameof(podName));
+            GaxPreconditions.CheckNotNull(kubernetesToken, nameof(kubernetesToken));
+
             string namespaceJson = null;
             string podJson = null;
             // TODO: Consider retrying.
-            using (var client = new HttpClient(handler))
+            using (var client = (httpClientFactory ?? (() => CreateKubernetesHttpClient(kubernetesCaCert)))())
             {
                 client.Timeout = TimeSpan.FromSeconds(1);
                 client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", kubernetesToken);
