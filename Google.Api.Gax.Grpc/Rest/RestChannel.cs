@@ -53,12 +53,29 @@ namespace Google.Api.Gax.Grpc.Rest
                 : $"https://{endpoint}";
             var baseAddress = new Uri(endpointWithScheme);
 
-            // TODO: Avoid creating an HTTP Client for every channel?
-            _httpClient = httpClient ?? new HttpClient { BaseAddress = baseAddress };
-            
             _channelAuthInterceptor = credentials.ToAsyncAuthInterceptor();
 
+            // TODO: Avoid creating an HTTP Client for every channel?
+            _httpClient = httpClient ?? CreateDefaultHttpClient(baseAddress);
+
             // TODO: Use options where appropriate.
+        }
+
+        // Internal for testing.
+        internal static HttpClient CreateDefaultHttpClient(Uri baseAddress)
+        {
+            GaxPreconditions.CheckNotNull(baseAddress, nameof(baseAddress));
+            var client = new HttpClient();
+            try
+            {
+                client.BaseAddress = baseAddress;
+                return client;
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
         }
 
         public override CallInvoker CreateCallInvoker() => _callInvoker;
