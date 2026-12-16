@@ -159,6 +159,7 @@ internal sealed class ResumableUploadClient<TRequest, TResponse>
     {
         GaxPreconditions.CheckNotNull(request, nameof(request));
         GaxPreconditions.CheckNotNull(command, nameof(command));
+        ResumableUploadClient.ValidateUploadUri(request.Uri, _callInvoker.BaseAddress);
 
         options = WithHeader(options, ResumableUploadClient.CommandHeaderName, command);
 

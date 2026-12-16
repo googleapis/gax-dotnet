@@ -69,6 +69,7 @@ public sealed class ResumableUploadSession<TRequest, TResponse>
     /// <param name="uploadSettings">Optional settings overriding default upload configuration.</param>
     /// <param name="callSettings">Optional call settings to apply to initial start RPC.</param>
     /// <returns>A task returning the completed response object upon successful upload.</returns>
+    /// <exception cref="InvalidOperationException">The session has already been started or resumed, or the upload URI is invalid or does not match the channel.</exception>
     public async Task<TResponse> BeginUploadAsync(
         TRequest request,
         Stream stream,
@@ -99,6 +100,8 @@ public sealed class ResumableUploadSession<TRequest, TResponse>
     /// <param name="stream">The content stream to upload.</param>
     /// <param name="uploadSettings">Optional settings overriding default upload configuration.</param>
     /// <returns>A task returning the completed response object upon successful upload.</returns>
+    /// <exception cref="ArgumentException">The specified <paramref name="uploadUri"/> is not a valid absolute HTTP or HTTPS URI without user information.</exception>
+    /// <exception cref="InvalidOperationException">The session has already been started or resumed, or the upload URI origin or scheme does not match the channel.</exception>
     public async Task<TResponse> ResumeUploadAsync(
         Uri uploadUri,
         Stream stream,
@@ -106,6 +109,7 @@ public sealed class ResumableUploadSession<TRequest, TResponse>
     {
         GaxPreconditions.CheckNotNull(uploadUri, nameof(uploadUri));
         GaxPreconditions.CheckNotNull(stream, nameof(stream));
+        ResumableUploadClient.ValidateUploadUriArgument(uploadUri, nameof(uploadUri));
 
         SetStateAfterResume(uploadUri);
 
@@ -119,7 +123,7 @@ public sealed class ResumableUploadSession<TRequest, TResponse>
     private void SetStateAfterStart(StartUploadResponse startResponse)
     {
         GaxPreconditions.CheckNotNull(startResponse, nameof(startResponse));
-        GaxPreconditions.CheckNotNull(startResponse.UploadUri, nameof(startResponse.UploadUri));
+        ResumableUploadClient.ValidateUploadUri(startResponse.UploadUri);
 
         lock (_lock)
         {
