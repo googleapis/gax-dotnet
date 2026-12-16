@@ -1,5 +1,22 @@
 # Changelog
 
+## [4.16.2](https://github.com/googleapis/gax-dotnet/compare/Google.Api.Gax-4.16.1...Google.Api.Gax-4.16.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* add resumable upload URI validation helpers ([01e3587](https://github.com/googleapis/gax-dotnet/commit/01e358788e8b50a161d62b6ff9ad48316c0175d7))
+* disable auto-redirects in Platform ([66f0ab2](https://github.com/googleapis/gax-dotnet/commit/66f0ab2907cb49ee2c790d5cad4156cbfe78a75d))
+* disable auto-redirects in RestChannel ([1300bfc](https://github.com/googleapis/gax-dotnet/commit/1300bfcc00dfd643f88e332e52bec5f9e1642269))
+* disable GkePlatformDetails auto-redirects ([bbf2773](https://github.com/googleapis/gax-dotnet/commit/bbf2773e95abbce5da9f4ebac5af91229e103605))
+* reject per-call host overrides ([058bdc4](https://github.com/googleapis/gax-dotnet/commit/058bdc4187da2964c824741783582881401703b0))
+* return generic status for 3xx responses ([c78b7e6](https://github.com/googleapis/gax-dotnet/commit/c78b7e6b6241ab20b2bba24fa311000dd896171a))
+* Update Google.Apis.Auth minimum version to 1.80.0 ([6af77a2](https://github.com/googleapis/gax-dotnet/commit/6af77a213253b6b4a256af2a539ffe4fbb8496d2))
+* validate RestChannel credentials ([ce45289](https://github.com/googleapis/gax-dotnet/commit/ce452892aaea5b2f895cb41d0eb5ad496550489e))
+* validate RestChannel endpoints ([636a3d3](https://github.com/googleapis/gax-dotnet/commit/636a3d397713873d97a89a994fe7ff9133cde638))
+* validate resumed and started upload URIs ([9eb9235](https://github.com/googleapis/gax-dotnet/commit/9eb9235fd0ae1aac91113d903c47dfb6ac96ae4d))
+* validate X-Goog-Upload-URL on upload start ([6dbc530](https://github.com/googleapis/gax-dotnet/commit/6dbc5308537d513ced24844e77300949343c7822))
+
 ## [4.16.1](https://github.com/googleapis/gax-dotnet/compare/Google.Api.Gax-4.16.0...Google.Api.Gax-4.16.1) (2026-12-04)
 
 
