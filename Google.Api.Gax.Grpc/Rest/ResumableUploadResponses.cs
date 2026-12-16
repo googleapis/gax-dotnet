@@ -33,10 +33,10 @@ internal sealed class StartUploadResponse
     internal StartUploadResponse(Uri uploadUri, string status, int? chunkGranularity = null) =>
         (UploadUri, Status, ChunkGranularity) = (uploadUri, status, chunkGranularity);
 
-    internal static StartUploadResponse FromResponseHeaders(Metadata headers)
+    internal static StartUploadResponse FromResponseHeaders(Metadata headers, Uri expectedBaseAddress = null)
     {
         string uploadUrlStr = ResumableUploadClient.GetHeaderValue(headers, ResumableUploadClient.UploadUrlHeaderName);
-        Uri uploadUri = uploadUrlStr is not null ? new Uri(uploadUrlStr) : null;
+        Uri uploadUri = ResumableUploadClient.ParseStartUploadUri(uploadUrlStr, expectedBaseAddress);
         string status = ResumableUploadClient.GetHeaderValue(headers, ResumableUploadClient.StatusHeaderName);
         string granularityStr = ResumableUploadClient.GetHeaderValue(headers, ResumableUploadClient.ChunkGranularityHeaderName);
         int? chunkGranularity = int.TryParse(granularityStr, out int parsedGranularity) ? parsedGranularity : null;

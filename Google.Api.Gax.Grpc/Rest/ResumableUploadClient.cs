@@ -121,11 +121,11 @@ internal sealed class ResumableUploadClient<TRequest, TResponse>
             call.Dispose);
     }
 
-    private static async Task<StartUploadResponse> GetStartUploadResponseAsync(AsyncUnaryCall<TResponse> call)
+    private async Task<StartUploadResponse> GetStartUploadResponseAsync(AsyncUnaryCall<TResponse> call)
     {
         await call.ResponseAsync.ConfigureAwait(false);
         var headers = await call.ResponseHeadersAsync.ConfigureAwait(false);
-        return StartUploadResponse.FromResponseHeaders(headers);
+        return StartUploadResponse.FromResponseHeaders(headers, _callInvoker.BaseAddress);
     }
 
     /// <summary>
