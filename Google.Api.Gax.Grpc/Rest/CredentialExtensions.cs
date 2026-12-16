@@ -12,54 +12,96 @@ using System.Collections.Generic;
 namespace Google.Api.Gax.Grpc.Rest
 {
     /// <summary>
+    /// Validated REST channel credentials extracted from <see cref="ChannelCredentials"/>.
+    /// </summary>
+    internal readonly struct RestChannelCredentials
+    {
+        internal RestChannelCredentials(bool isSecure, AsyncAuthInterceptor authInterceptor)
+        {
+            IsSecure = isSecure;
+            AuthInterceptor = authInterceptor;
+        }
+
+        internal bool IsSecure { get; }
+        internal AsyncAuthInterceptor AuthInterceptor { get; }
+    }
+
+    /// <summary>
     /// Methods to convert ChannelCredentials and CallCredentials into AsyncAuthInterceptors,
     /// so we can ask them to populate auth headers.
     /// </summary>
     internal static class CredentialExtensions
     {
         /// <summary>
-        /// Returns the async auth interceptor derived from the given channel credentials, or null
-        /// if the channel credentials don't involve an interceptor.
+        /// Validates the given channel credentials and extracts whether the channel requires TLS
+        /// along with any auth interceptor.
         /// </summary>
         /// <param name="credentials">The channel credentials to convert.</param>
-        internal static AsyncAuthInterceptor ToAsyncAuthInterceptor(this ChannelCredentials credentials)
+        internal static RestChannelCredentials ToRestChannelCredentials(this ChannelCredentials credentials)
         {
+            GaxPreconditions.CheckNotNull(credentials, nameof(credentials));
             var configurator = new RestChannelCredentialsConfigurator();
             credentials.InternalPopulateConfiguration(configurator, state: null);
-            return configurator.Interceptor;
+            if (!configurator.IsSecure.HasValue)
+            {
+                throw new InvalidOperationException(
+                    $"Unsupported channel credentials type '{credentials.GetType().FullName}' for RestGrpcAdapter.");
+            }
+            return new RestChannelCredentials(configurator.IsSecure.Value, configurator.AuthInterceptor);
         }
 
         /// <summary>
-        /// Returns the async auth interceptor derived from the given channel credentials, or null
-        /// if the channel credentials don't involve an interceptor.
+        /// Returns the async auth interceptor derived from the given call credentials.
         /// </summary>
-        /// <param name="credentials">The channel credentials to convert.</param>
+        /// <param name="credentials">The call credentials to convert.</param>
         internal static AsyncAuthInterceptor ToAsyncAuthInterceptor(this CallCredentials credentials)
         {
+            GaxPreconditions.CheckNotNull(credentials, nameof(credentials));
             var configurator = new RestCallCredentialsConfigurator();
-            credentials.InternalPopulateConfiguration(configurator, null);
+            credentials.InternalPopulateConfiguration(configurator, state: null);
+            if (configurator.Interceptor is null)
+            {
+                throw new InvalidOperationException(
+                    $"Unsupported call credentials type '{credentials.GetType().FullName}' for RestGrpcAdapter.");
+            }
             return configurator.Interceptor;
         }
 
         private sealed class RestChannelCredentialsConfigurator : ChannelCredentialsConfiguratorBase
         {
-            internal AsyncAuthInterceptor Interceptor { get; private set; }
+            internal bool? IsSecure { get; private set; }
+            internal AsyncAuthInterceptor AuthInterceptor { get; private set; }
 
-            // TODO: Validate that we're okay to discard the ChannelCredentials.
-            // This isn't very clearly documented...
             public override void SetCompositeCredentials(object state, ChannelCredentials channelCredentials, CallCredentials callCredentials)
             {
-                Interceptor = callCredentials.ToAsyncAuthInterceptor();
+                channelCredentials.InternalPopulateConfiguration(this, state);
+                if (!IsSecure.HasValue)
+                {
+                    throw new InvalidOperationException(
+                        $"Unsupported channel credentials type '{channelCredentials.GetType().FullName}' for RestGrpcAdapter.");
+                }
+                if (!IsSecure.Value)
+                {
+                    throw new InvalidOperationException("CallCredentials cannot be composed with insecure channel credentials.");
+                }
+                if (AuthInterceptor is not null)
+                {
+                    throw new NotSupportedException("Composite credentials are not supported.");
+                }
+                AuthInterceptor = callCredentials.ToAsyncAuthInterceptor();
             }
 
-            public override void SetInsecureCredentials(object state)
-            {
-                // No-op
-            }
+            public override void SetInsecureCredentials(object state) =>
+                IsSecure = false;
 
             public override void SetSslCredentials(object state, string rootCertificates, KeyCertificatePair keyCertificatePair, VerifyPeerCallback verifyPeerCallback)
             {
-                // No-op
+                if (!string.IsNullOrEmpty(rootCertificates) || keyCertificatePair is not null || verifyPeerCallback is not null)
+                {
+                    throw new InvalidOperationException(
+                        "SslCredentials with custom root certificates, client key certificate pairs, or peer verification callbacks are not supported by RestGrpcAdapter.");
+                }
+                IsSecure = true;
             }
         }
 
