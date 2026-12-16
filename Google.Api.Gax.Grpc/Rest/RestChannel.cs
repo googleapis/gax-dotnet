@@ -145,6 +145,14 @@ namespace Google.Api.Gax.Grpc.Rest
             }
         }
 
+        internal static void ValidateHost(string host)
+        {
+            if (host is not null)
+            {
+                throw new NotSupportedException("Per-call host override is not supported by RestGrpcAdapter.");
+            }
+        }
+
         public override CallInvoker CreateCallInvoker() => _callInvoker;
 
         /// <summary>
@@ -152,12 +160,13 @@ namespace Google.Api.Gax.Grpc.Rest
         /// </summary>
         internal AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string host, CallOptions options, TRequest request)
         {
+            ValidateHost(host);
             var restMethod = _serviceCollection.GetRestMethod(method);
 
             var cancellationContext = RpcCancellationContext.FromOptions(method.FullName, options);
 
             var httpResponseTask = cancellationContext.RunAsync(
-                cancellationToken => SendAsync(restMethod, host, options, request, HttpCompletionOption.ResponseContentRead, cancellationToken));
+                cancellationToken => SendAsync(restMethod, options, request, HttpCompletionOption.ResponseContentRead, cancellationToken));
             var readResponseTask = ReadResponseAsync(httpResponseTask, cancellationContext);
 
             var responseTask = restMethod.ReadResponseAsync<TResponse>(readResponseTask);
@@ -172,12 +181,13 @@ namespace Google.Api.Gax.Grpc.Rest
         /// </summary>
         public AsyncServerStreamingCall<TResponse> AsyncServerStreamingCall<TResponse, TRequest>(Method<TRequest, TResponse> method, string host, CallOptions options, TRequest request)
         {
+            ValidateHost(host);
             var restMethod = _serviceCollection.GetRestMethod(method);
 
             var cancellationContext = RpcCancellationContext.FromOptions(method.FullName, options);
 
             Task<HttpResponseMessage> httpResponseTask = cancellationContext.RunAsync(
-                cancellationToken => SendAsync(restMethod, host, options, request, HttpCompletionOption.ResponseHeadersRead, cancellationToken));
+                cancellationToken => SendAsync(restMethod, options, request, HttpCompletionOption.ResponseHeadersRead, cancellationToken));
 
             Task<Metadata> responseHeadersTask = ReadHeadersAsync(httpResponseTask);
             // The response will either contain the response (which is streaming, so we don't
@@ -232,18 +242,17 @@ namespace Google.Api.Gax.Grpc.Rest
         /// </summary>
         /// <typeparam name="TRequest">The type of request</typeparam>
         /// <param name="restMethod">The RPC being called; used to convert the request</param>
-        /// <param name="host">Override for the endpoint, if any</param>
         /// <param name="options">The gRPC call options, used for headers and cancellation</param>
         /// <param name="request">The RPC request</param>
         /// <param name="httpCompletionOption">The option indicating at what point the method should complete,
-        /// <param name="cancellationToken">The cancellation token for the RPC.</param>
         /// within HTTP response processing</param>
+        /// <param name="cancellationToken">The cancellation token for the RPC.</param>
         private async Task<HttpResponseMessage> SendAsync<TRequest>(
-            RestMethod restMethod, string host, CallOptions options, TRequest request,
+            RestMethod restMethod, CallOptions options, TRequest request,
             HttpCompletionOption httpCompletionOption, CancellationToken cancellationToken)
         {
             // Ideally, add the header in the client builder instead of in the ServiceSettingsBase...
-            var httpRequest = restMethod.CreateRequest((IMessage)request, host);
+            var httpRequest = restMethod.CreateRequest((IMessage)request);
             foreach (var headerKeyValue in (options.Headers ?? Enumerable.Empty<Metadata.Entry>())
                 .Where(mh => !mh.IsBinary)
                 .Where(mh => mh.Key != VersionHeaderBuilder.HeaderName))

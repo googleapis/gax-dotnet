@@ -18,5 +18,5 @@ internal interface ITranscodingOutput
     /// <summary>
     /// Creates an HTTP request message that is equivalent to this transcoded information.
     /// </summary>
-    HttpRequestMessage ToHttpRequestMessage(string host);
+    HttpRequestMessage ToHttpRequestMessage();
 }

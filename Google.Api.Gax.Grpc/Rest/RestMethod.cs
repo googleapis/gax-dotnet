@@ -98,12 +98,12 @@ internal class RestMethod
         yield return new KeyValuePair<string, RestMethod>(methodGrpcName, new RestMethod(method, parser, methodGrpcName, transcoder));
     }
 
-    internal HttpRequestMessage CreateRequest(IMessage request, string host)
+    internal HttpRequestMessage CreateRequest(IMessage request)
     {
         var transcodingOutput = _transcoder.Transcode(request)
             ?? throw new RpcException(new Status(StatusCode.InvalidArgument,
                 "Request could not be transcoded; it does not match any HTTP rule. Please check that all required fields are set with appropriate values."));
-        return transcodingOutput.ToHttpRequestMessage(host);
+        return transcodingOutput.ToHttpRequestMessage();
     }
 
     /// <summary>

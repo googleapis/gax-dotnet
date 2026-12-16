@@ -45,7 +45,7 @@ internal sealed class ResumableUploadTranscodingOutput : ITranscodingOutput
         _request = GaxPreconditions.CheckNotNull(request, nameof(request));
     }
 
-    HttpRequestMessage ITranscodingOutput.ToHttpRequestMessage(string _)
+    HttpRequestMessage ITranscodingOutput.ToHttpRequestMessage()
     {
         var httpRequest = new HttpRequestMessage(HttpMethod.Post, _request.Uri);
         if (_request.UploadChunk is not null)

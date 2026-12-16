@@ -41,7 +41,7 @@ public class ResumableUploadTranscoderTest
         ITranscodingOutput output = s_transcoder.Transcode(request);
         Assert.NotNull(output);
 
-        var httpRequest = output.ToHttpRequestMessage(host: null);
+        var httpRequest = output.ToHttpRequestMessage();
         Assert.Equal(HttpMethod.Post, httpRequest.Method);
         Assert.Equal(uploadUri, httpRequest.RequestUri);
 
@@ -59,7 +59,7 @@ public class ResumableUploadTranscoderTest
         ITranscodingOutput output = s_transcoder.Transcode(request);
         Assert.NotNull(output);
 
-        var httpRequest = output.ToHttpRequestMessage(host: null);
+        var httpRequest = output.ToHttpRequestMessage();
         Assert.Equal(HttpMethod.Post, httpRequest.Method);
         Assert.Equal(uploadUri, httpRequest.RequestUri);
         Assert.Null(httpRequest.Content);

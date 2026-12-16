@@ -92,7 +92,7 @@ public class HttpRuleTranscoderTest
 
         var output = transcoder.Transcode(request);
         Assert.NotNull(output);
-        var httpRequest = output.ToHttpRequestMessage(host: null);
+        var httpRequest = output.ToHttpRequestMessage();
         Assert.Equal("/resumable/upload/v1/media/upload", httpRequest.RequestUri.ToString());
     }
 }

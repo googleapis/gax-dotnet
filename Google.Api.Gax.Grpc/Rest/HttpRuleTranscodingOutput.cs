@@ -36,10 +36,9 @@ internal sealed class HttpRuleTranscodingOutput : ITranscodingOutput
         (Method, _uriPath, _queryStringParameters, Body, _prefix) =
         (method, uriPath, queryStringParameters, body, prefix);
 
-    HttpRequestMessage ITranscodingOutput.ToHttpRequestMessage(string host)
+    HttpRequestMessage ITranscodingOutput.ToHttpRequestMessage()
     {
-        var relativeUri = GetRelativeUri();
-        var uri = host is null ? new Uri(relativeUri, UriKind.Relative) : new UriBuilder { Host = host, Path = relativeUri }.Uri;
+        var uri = new Uri(GetRelativeUri(), UriKind.Relative);
 
         var content = Body is null ? null : new StringContent(Body, Encoding.UTF8, ApplicationJsonMediaType);
 
@@ -60,7 +59,7 @@ internal sealed class HttpRuleTranscodingOutput : ITranscodingOutput
     /// <summary>
     /// Merges the uri path and the query string parameters, escaping them.
     /// Ignores the possibility that the path can already have parameters or contain an anchor (`#`).
-    /// This method is visible for testing; production code should generally call <see cref="ITranscodingOutput.ToHttpRequestMessage(string)"/>
+    /// This method is visible for testing; production code should generally call <see cref="ITranscodingOutput.ToHttpRequestMessage()"/>
     /// instead.
     /// </summary>
     /// <returns>The URI path merged with the encoded query string parameters</returns>
