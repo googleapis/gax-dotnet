@@ -15,7 +15,7 @@ namespace Google.Api.Gax.Grpc.Rest;
 /// <summary>
 /// Constants and helpers used by the resumable upload protocol.
 /// </summary>
-internal static class ResumableUploadClient
+internal static partial class ResumableUploadClient
 {
     // Request Header Names
     internal const string ProtocolHeaderName = "X-Goog-Upload-Protocol";
@@ -42,7 +42,7 @@ internal static class ResumableUploadClient
     /// Extracts a header value matching <paramref name="key"/> case-insensitively from <paramref name="headers"/>.
     /// </summary>
     internal static string GetHeaderValue(Metadata headers, string key) =>
-        headers?.FirstOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase))?.Value;
+        headers?.SingleOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase))?.Value;
 }
 
 /// <summary>
