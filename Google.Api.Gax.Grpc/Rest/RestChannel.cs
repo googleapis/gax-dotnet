@@ -46,6 +46,9 @@ namespace Google.Api.Gax.Grpc.Rest
             RestServiceCollection serviceCollection, string endpoint, ChannelCredentials credentials,
             GrpcChannelOptions options, HttpClient httpClient = null) : base(endpoint)
         {
+            GaxPreconditions.CheckNotNull(credentials, nameof(credentials));
+            var restCredentials = credentials.ToRestChannelCredentials();
+
             _serviceCollection = serviceCollection;
 
             // Reuse a single CallInvoker however many times CreateCallInvoker is called.
@@ -57,7 +60,7 @@ namespace Google.Api.Gax.Grpc.Rest
                 : $"https://{endpoint}";
             var baseAddress = new Uri(endpointWithScheme);
 
-            _channelAuthInterceptor = credentials.ToAsyncAuthInterceptor();
+            _channelAuthInterceptor = restCredentials.AuthInterceptor;
 
             // TODO: Avoid creating an HTTP Client for every channel?
             _httpClient = httpClient ?? CreateDefaultHttpClient(baseAddress);
