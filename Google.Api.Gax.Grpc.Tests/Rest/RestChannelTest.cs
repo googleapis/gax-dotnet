@@ -5,6 +5,7 @@
  * https://developers.google.com/open-source/licenses/bsd
  */
 
+using Google.Api.Gax.Grpc.Tests;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using Grpc.Core;
@@ -466,6 +467,138 @@ public class RestChannelTest
 
         Assert.Equal("custom-ok", response.Name);
         Assert.Single(scope.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("origin-a.example", true, "https://origin-a.example/")]
+    [InlineData("origin-a.example:8443", true, "https://origin-a.example:8443/")]
+    [InlineData("origin-a.example", false, "http://origin-a.example/")]
+    [InlineData("[::1]:8080", true, "https://[::1]:8080/")]
+    [InlineData("[::1]:8080", false, "http://[::1]:8080/")]
+    [InlineData("https://origin-a.example", false, "https://origin-a.example/")]
+    [InlineData("HTTPS://origin-a.example", true, "https://origin-a.example/")]
+    [InlineData("HTTP://origin-a.example", false, "http://origin-a.example/")]
+    public void Constructor_ValidEndpoint_ResolvesExpectedBaseAddress(string endpoint, bool isSecure, string expectedBaseAddress)
+    {
+        var serviceCollection = RestServiceCollection.Create(s_apiMetadata);
+        var credentials = isSecure ? ChannelCredentials.SecureSsl : ChannelCredentials.Insecure;
+        var channel = new RestChannel(serviceCollection, endpoint, credentials, GrpcChannelOptions.Empty);
+
+        Assert.Equal(new Uri(expectedBaseAddress), channel.BaseAddress);
+    }
+
+    [Theory]
+    [InlineData("http://origin-a.example")]
+    [InlineData("HTTP://origin-a.example")]
+    public void Constructor_HttpEndpointWithSecureCredentials_ThrowsInvalidOperationException(string endpoint)
+    {
+        var serviceCollection = RestServiceCollection.Create(s_apiMetadata);
+        Assert.Throws<InvalidOperationException>(() =>
+            new RestChannel(serviceCollection, endpoint, ChannelCredentials.SecureSsl, GrpcChannelOptions.Empty));
+
+        var composite = ChannelCredentials.Create(
+            ChannelCredentials.SecureSsl,
+            CallCredentials.FromInterceptor((_, _) => Task.CompletedTask));
+        Assert.Throws<InvalidOperationException>(() =>
+            new RestChannel(serviceCollection, endpoint, composite, GrpcChannelOptions.Empty));
+    }
+
+    [Fact]
+    public void ClientBuilderBase_ApiKeyWithRestAdapter_EnforcesHttps()
+    {
+        var serviceMetadata = TestServiceMetadata.TestService.WithTransports(ApiTransports.Rest);
+
+        var httpBuilder = new ApiKeyTestClientBuilder(serviceMetadata)
+        {
+            GrpcAdapter = RestGrpcAdapter.Default,
+            ApiKey = "test-api-key",
+            Endpoint = "http://origin-a.example"
+        };
+        Assert.Throws<InvalidOperationException>(() => httpBuilder.Build());
+
+        var bareBuilder = new ApiKeyTestClientBuilder(serviceMetadata)
+        {
+            GrpcAdapter = RestGrpcAdapter.Default,
+            ApiKey = "test-api-key",
+            Endpoint = "origin-a.example"
+        };
+        Assert.IsType<RestCallInvoker>(bareBuilder.Build());
+        var channel = Assert.IsType<RestChannel>(bareBuilder.TestLastCreatedChannel);
+        Assert.Equal(new Uri("https://origin-a.example/"), channel.BaseAddress);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ftp://origin-a.example")]
+    [InlineData("//origin-b.example")]
+    [InlineData("/v1/path")]
+    [InlineData("https://user:pass@origin-a.example")]
+    [InlineData("https://origin-a.example:0")]
+    [InlineData("https://origin-a.example?id=session-1")]
+    [InlineData("https://origin-a.example#frag")]
+    public void Constructor_InvalidEndpoint_ThrowsRedactedArgumentException(string endpoint)
+    {
+        var serviceCollection = RestServiceCollection.Create(s_apiMetadata);
+        var ex = Assert.Throws<ArgumentException>(() =>
+            new RestChannel(serviceCollection, endpoint, ChannelCredentials.SecureSsl, GrpcChannelOptions.Empty));
+
+        Assert.Equal("endpoint", ex.ParamName);
+        string text = ex.ToString();
+        Assert.DoesNotContain("user:pass", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("session-1", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("#frag", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AuthInterceptor_ReceivesOriginWithoutBaseAddressPath()
+    {
+        string capturedServiceUrl = null;
+        var credentials = ChannelCredentials.Create(
+            ChannelCredentials.SecureSsl,
+            CallCredentials.FromInterceptor((context, metadata) =>
+            {
+                capturedServiceUrl = context.ServiceUrl;
+                metadata.Add("authorization", "Bearer interceptor-token");
+                return Task.CompletedTask;
+            }));
+
+        var serviceCollection = RestServiceCollection.Create(s_apiMetadata);
+        using var handler = new RecordingHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"name\":\"ok\"}", Encoding.UTF8, "application/json")
+        });
+        var expectedBaseAddress = new Uri("https://origin-a.example/prefix/");
+        using var httpClient = new HttpClient(handler, disposeHandler: false) { BaseAddress = expectedBaseAddress };
+
+        var channel = new RestChannel(serviceCollection, "origin-a.example", credentials, GrpcChannelOptions.Empty, httpClient);
+        Assert.Equal(expectedBaseAddress, channel.BaseAddress);
+
+        var response = await channel.CreateCallInvoker().AsyncUnaryCall(
+            s_unaryGetMethod, host: null, default, new SimpleRequest { Name = "item1" }).ResponseAsync;
+
+        Assert.Equal("ok", response.Name);
+        Assert.Equal("https://origin-a.example", capturedServiceUrl);
+    }
+
+    private sealed class ApiKeyTestClientBuilder : ClientBuilderBase<CallInvoker>
+    {
+        public ApiKeyTestClientBuilder(ServiceMetadata serviceMetadata) : base(serviceMetadata) { }
+
+        public ChannelBase TestLastCreatedChannel => LastCreatedChannel;
+
+        public override CallInvoker Build()
+        {
+            Validate();
+            return CreateCallInvoker();
+        }
+
+        public override async Task<CallInvoker> BuildAsync(CancellationToken cancellationToken = default)
+        {
+            Validate();
+            return await CreateCallInvokerAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        protected override ChannelPool GetChannelPool() => throw new NotSupportedException();
     }
 
     private sealed class RestChannelScope : IDisposable

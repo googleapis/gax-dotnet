@@ -14,7 +14,16 @@ namespace Google.Api.Gax.Grpc.Rest
     /// but via a gRPC <see cref="CallInvoker"/>.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Channels created by this adapter disable automatic HTTP redirects by default.
+    /// </para>
+    /// <para>
+    /// When using secure channel credentials (including API keys), <see cref="RestGrpcAdapter"/> requires
+    /// default <see cref="SslCredentials"/> without custom root certificates, client key certificate pairs,
+    /// or peer verification callbacks, and requires an <c>https://</c> endpoint. Bare endpoints without an
+    /// explicit scheme default to <c>https://</c> for secure credentials and <c>http://</c> for
+    /// <see cref="ChannelCredentials.Insecure"/>.
+    /// </para>
     /// </remarks>
     public sealed class RestGrpcAdapter : GrpcAdapter
     {
