@@ -22,7 +22,7 @@ namespace Google.Api.Gax.Grpc.Rest
     /// default <see cref="SslCredentials"/> without custom root certificates, client key certificate pairs,
     /// or peer verification callbacks, and requires an <c>https://</c> endpoint. Bare endpoints without an
     /// explicit scheme default to <c>https://</c> for secure credentials and <c>http://</c> for
-    /// <see cref="ChannelCredentials.Insecure"/>.
+    /// <see cref="ChannelCredentials.Insecure"/>. Per-call host overrides are not supported.
     /// </para>
     /// </remarks>
     public sealed class RestGrpcAdapter : GrpcAdapter

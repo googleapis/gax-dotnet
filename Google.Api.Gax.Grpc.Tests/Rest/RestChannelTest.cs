@@ -601,6 +601,39 @@ public class RestChannelTest
         protected override ChannelPool GetChannelPool() => throw new NotSupportedException();
     }
 
+    [Theory]
+    [InlineData("other.example")]
+    [InlineData("origin-a.example")]
+    [InlineData("")]
+    [InlineData("[::1]:8443")]
+    public void PerCallHostOverride_ThrowsSynchronouslyWithoutAuthOrHttp(string host)
+    {
+        int authCalls = 0;
+        var credentials = ChannelCredentials.Create(
+            ChannelCredentials.SecureSsl,
+            CallCredentials.FromInterceptor((_, metadata) =>
+            {
+                authCalls++;
+                metadata.Add("authorization", "Bearer interceptor-token");
+                return Task.CompletedTask;
+            }));
+
+        var serviceCollection = RestServiceCollection.Create(s_apiMetadata);
+        using var handler = new RecordingHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        using var httpClient = new HttpClient(handler, disposeHandler: false) { BaseAddress = new Uri("https://origin-a.example/") };
+
+        var channel = new RestChannel(serviceCollection, "origin-a.example", credentials, GrpcChannelOptions.Empty, httpClient);
+        var invoker = channel.CreateCallInvoker();
+        var request = new SimpleRequest { Name = "item1" };
+
+        Assert.Throws<NotSupportedException>(() => invoker.AsyncUnaryCall(s_unaryGetMethod, host, default, request));
+        Assert.Throws<NotSupportedException>(() => invoker.AsyncServerStreamingCall(s_serverStreamingMethod, host, default, request));
+        Assert.Throws<NotSupportedException>(() => invoker.BlockingUnaryCall(s_unaryGetMethod, host, default, request));
+
+        Assert.Equal(0, authCalls);
+        Assert.Empty(handler.Requests);
+    }
+
     private sealed class RestChannelScope : IDisposable
     {
         public RecordingHttpMessageHandler Handler { get; }

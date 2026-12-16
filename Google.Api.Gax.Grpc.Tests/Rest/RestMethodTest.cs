@@ -29,7 +29,7 @@ public class RestMethodTest
         var restMethod = Assert.Single(RestMethod.Create(apiMetadata, methodDescriptor, JsonParser.Default)).Value;
 
         var request = new SimpleRequest { Name = "abc" };
-        var httpRequest = restMethod.CreateRequest(request, null);
+        var httpRequest = restMethod.CreateRequest(request);
         Assert.Equal(httpRequest.RequestUri.ToString(), expectedUri);
     }
 
@@ -43,7 +43,7 @@ public class RestMethodTest
         var restMethod = Assert.Single(RestMethod.Create(apiMetadata, methodDescriptor, JsonParser.Default)).Value;
 
         var request = new SimpleRequest { Name = "ghi" };
-        var httpRequest = restMethod.CreateRequest(request, null);
+        var httpRequest = restMethod.CreateRequest(request);
         Assert.Equal("/v2/def/ghi", httpRequest.RequestUri.ToString());
     }
 
@@ -87,7 +87,7 @@ public class RestMethodTest
         var restMethod = Assert.Single(RestMethod.Create(apiMetadata, methodDescriptor, JsonParser.Default)).Value;
 
         var request = new SimpleRequest();
-        var exception = Assert.Throws<RpcException>(() => restMethod.CreateRequest(request, null));
+        var exception = Assert.Throws<RpcException>(() => restMethod.CreateRequest(request));
         Assert.Equal(StatusCode.InvalidArgument, exception.StatusCode);
     }
 
@@ -128,13 +128,13 @@ public class RestMethodTest
 
         // Verify startMethod HTTP request
         var startRequest = new SimpleRequest { Name = "test" };
-        var startHttpRequest = startMethod.CreateRequest(startRequest, host: null);
+        var startHttpRequest = startMethod.CreateRequest(startRequest);
         Assert.Equal("/resumable/upload/v1/media/upload", startHttpRequest.RequestUri.ToString());
         Assert.Equal(HttpMethod.Post, startHttpRequest.Method);
 
         // Verify startedMethod HTTP request
         var uploadRequest = new ResumableUploadRequest(new Uri("http://localhost/upload/123"));
-        var startedHttpRequest = startedMethod.CreateRequest(uploadRequest, host: null);
+        var startedHttpRequest = startedMethod.CreateRequest(uploadRequest);
         Assert.Equal("http://localhost/upload/123", startedHttpRequest.RequestUri.ToString());
         Assert.Equal(HttpMethod.Post, startedHttpRequest.Method);
     }

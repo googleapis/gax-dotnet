@@ -38,8 +38,11 @@ namespace Google.Api.Gax.Grpc.Rest
             _channel.AsyncUnaryCall(method, host, options, request);
 
         /// <inheritdoc />
-        public override TResponse BlockingUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string host, CallOptions options, TRequest request) =>
+        public override TResponse BlockingUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string host, CallOptions options, TRequest request)
+        {
+            RestChannel.ValidateHost(host);
             // TODO: Try to make this more efficient?
-            Task.Run(async () => await AsyncUnaryCall(method, host, options, request).ConfigureAwait(false)).ResultWithUnwrappedExceptions();
+            return Task.Run(async () => await AsyncUnaryCall(method, host, options, request).ConfigureAwait(false)).ResultWithUnwrappedExceptions();
+        }
     }
 }
