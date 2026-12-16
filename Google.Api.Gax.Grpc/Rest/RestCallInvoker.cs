@@ -21,6 +21,8 @@ namespace Google.Api.Gax.Grpc.Rest
 
         internal RestCallInvoker(RestChannel channel) => _channel = channel;
 
+        internal Uri BaseAddress => _channel.BaseAddress;
+
         /// <inheritdoc />
         public override AsyncClientStreamingCall<TRequest, TResponse> AsyncClientStreamingCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string host, CallOptions options) =>
             throw new NotSupportedException("Streaming methods are not supported by the hybrid REST/gRPC mode");
