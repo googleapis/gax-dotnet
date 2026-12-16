@@ -5,6 +5,7 @@
  * https://developers.google.com/open-source/licenses/bsd
  */
 
+using Google.Apis.Util;
 using Google.Protobuf.WellKnownTypes;
 using Google.Protobuf;
 using Grpc.Core;
@@ -42,30 +43,61 @@ namespace Google.Api.Gax.Grpc.Rest
         private readonly RestServiceCollection _serviceCollection;
         private readonly CallInvoker _callInvoker;
 
+        internal Uri BaseAddress => _httpClient.BaseAddress;
+
         internal RestChannel(
             RestServiceCollection serviceCollection, string endpoint, ChannelCredentials credentials,
             GrpcChannelOptions options, HttpClient httpClient = null) : base(endpoint)
         {
+            GaxPreconditions.CheckNotNull(serviceCollection, nameof(serviceCollection));
             GaxPreconditions.CheckNotNull(credentials, nameof(credentials));
             var restCredentials = credentials.ToRestChannelCredentials();
+            var baseAddress = ParseEndpoint(endpoint, restCredentials.IsSecure);
 
             _serviceCollection = serviceCollection;
 
             // Reuse a single CallInvoker however many times CreateCallInvoker is called.
             _callInvoker = new RestCallInvoker(this);
-            // TODO: Handle endpoints better...
-            var endpointWithScheme =
-                endpoint.StartsWith("https://", StringComparison.Ordinal) || endpoint.StartsWith("http://", StringComparison.Ordinal)
-                ? endpoint
-                : $"https://{endpoint}";
-            var baseAddress = new Uri(endpointWithScheme);
-
             _channelAuthInterceptor = restCredentials.AuthInterceptor;
 
             // TODO: Avoid creating an HTTP Client for every channel?
             _httpClient = httpClient ?? CreateDefaultHttpClient(baseAddress);
 
             // TODO: Use options where appropriate.
+        }
+
+        internal static Uri ParseEndpoint(string endpoint, bool isSecure)
+        {
+            GaxPreconditions.CheckNotNull(endpoint, nameof(endpoint));
+            if (endpoint.Length == 0 || endpoint[0] == '/')
+            {
+                throw new ArgumentException("Endpoint must be a valid HTTP or HTTPS URI or host.", nameof(endpoint));
+            }
+
+            string endpointWithScheme = endpoint.IndexOf("://", StringComparison.Ordinal) >= 0
+                ? endpoint
+                : $"{(isSecure ? Uri.UriSchemeHttps : Uri.UriSchemeHttp)}://{endpoint}";
+
+            if (!Uri.TryCreate(endpointWithScheme, UriKind.Absolute, out Uri baseAddress) ||
+                !UriUtilities.IsHttpOrHttpsScheme(baseAddress) ||
+                string.IsNullOrEmpty(baseAddress.Host) ||
+                baseAddress.Port <= 0 ||
+                !string.IsNullOrEmpty(baseAddress.UserInfo) ||
+                !string.IsNullOrEmpty(baseAddress.Query) ||
+                !string.IsNullOrEmpty(baseAddress.Fragment))
+            {
+                throw new ArgumentException(
+                    "Endpoint must be a valid absolute HTTP or HTTPS URI or host without user info, query, or fragment.",
+                    nameof(endpoint));
+            }
+
+            if (isSecure && !string.Equals(baseAddress.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Channel is configured with secure credentials and cannot use an '{baseAddress.Scheme}' endpoint.");
+            }
+
+            return baseAddress;
         }
 
         // Internal for testing.
@@ -267,8 +299,8 @@ namespace Google.Api.Gax.Grpc.Rest
                 return;
             }
 
-            Uri hostUri = request.RequestUri.IsAbsoluteUri ? request.RequestUri : _httpClient.BaseAddress;
-            string schemeAndAuthority = hostUri.GetLeftPart(UriPartial.Authority);
+            Uri hostUri = request.RequestUri.IsAbsoluteUri ? request.RequestUri : BaseAddress;
+            string schemeAndAuthority = UriUtilities.FormatOrigin(hostUri);
 
             var metadata = new Metadata();
             var context = new AuthInterceptorContext(schemeAndAuthority, restMethod.FullName);
