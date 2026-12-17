@@ -71,25 +71,38 @@ namespace Google.Api.Gax.Rest
         /// </para>
         /// <para>
         /// If default credentials or one of <see cref="GoogleCredential"/>, <see cref="CredentialsPath"/> or <see cref="JsonCredentials"/>
-        /// is used, <see cref="GoogleCredential.GetUniverseDomain"/> should be:
+        /// is used, <see cref="Google.Apis.Auth.OAuth2.GoogleCredential.GetUniverseDomain"/> should be:
         /// <list type="bullet">
         /// <item>The same as <see cref="UniverseDomain"/> if <see cref="UniverseDomain"/> has been set.</item>
         /// <item>The default universe domain otherwise.</item>
         /// </list>
+        /// Universe domain validation is only performed for those credential sources; it is not performed when
+        /// credentials are supplied via <see cref="Credential"/>.
         /// </para>
         /// </remarks>
         public string UniverseDomain { get; set; }
 
         /// <summary>
-        /// The credential to use for authentication. This cannot be specified alongside other authentication properties.
-        /// Note that scopes are not automatically applied to this credential; if a scoped credential is required, the
-        /// scoping must be applied by the calling code.
+        /// The credential to use in "raw" form for authentication. This cannot be specified alongside other
+        /// authentication properties. No other settings (such as <see cref="QuotaProject"/>, scopes, or
+        /// <see cref="UseJwtAccessWithScopes"/>) are applied to this credential, and <see cref="UniverseDomain"/>
+        /// validation is not performed; if a scoped credential is required, the scoping must be applied by the calling code.
         /// </summary>
+        /// <remarks>
+        /// This property is intended for custom or non-Google <see cref="ICredential"/> implementations, or when
+        /// full manual control over the credential is required. If you have a <see cref="Google.Apis.Auth.OAuth2.GoogleCredential"/>
+        /// or a concrete Google credential type (such as <see cref="ServiceAccountCredential"/>,
+        /// <see cref="ImpersonatedCredential"/>, <see cref="UserCredential"/>, or <see cref="ComputeCredential"/>),
+        /// prefer setting <see cref="GoogleCredential"/> instead (calling <c>ToGoogleCredential()</c> on concrete
+        /// credential types) so that scopes, quota project, self-signed JWT settings, and universe domain validation
+        /// are applied.
+        /// </remarks>
         public ICredential Credential { get; set; }
 
         /// <summary>
-        /// The credentials to use as a <see cref="GoogleCredential"/>, or null if credentials are being provided in
-        /// a different way. Note that unlike <see cref="Credential"/>, settings for <see cref="QuotaProject"/>, and scopes
+        /// The credentials to use as a <see cref="Google.Apis.Auth.OAuth2.GoogleCredential"/>, or null if credentials are being provided in
+        /// a different way. Note that unlike <see cref="Credential"/>, settings for <see cref="QuotaProject"/>, scopes,
+        /// self-signed JWTs (<see cref="UseJwtAccessWithScopes"/>), and <see cref="UniverseDomain"/> validation
         /// will be applied to this credential (creating a new one), in the same way as for
         /// application default credentials and credentials specified using
         /// <see cref="CredentialsPath"/> or <see cref="JsonCredentials"/>.
@@ -324,9 +337,16 @@ namespace Google.Api.Gax.Rest
         /// If credentials are requested, they are tried in the following order:
         /// </para>
         /// <list type="bullet">
-        /// <item>ICredential</item>
-        /// <item>GoogleCredential</item>
+        /// <item><see cref="ICredential"/> (populates <see cref="Credential"/>)</item>
+        /// <item><see cref="Google.Apis.Auth.OAuth2.GoogleCredential"/> (populates <see cref="GoogleCredential"/>)</item>
         /// </list>
+        /// <para>
+        /// Note that registering <see cref="ICredential"/> populates the raw <see cref="Credential"/> property
+        /// (which does not apply scopes, <see cref="QuotaProject"/>, <see cref="UseJwtAccessWithScopes"/>,
+        /// or <see cref="UniverseDomain"/> validation) and takes precedence over <see cref="Google.Apis.Auth.OAuth2.GoogleCredential"/>.
+        /// When using Google credentials with dependency injection, register <see cref="Google.Apis.Auth.OAuth2.GoogleCredential"/>
+        /// rather than <see cref="ICredential"/> (and avoid registering both if you want <see cref="GoogleCredential"/> to be selected).
+        /// </para>
         /// </remarks>
         /// <param name="provider">The service provider to request dependencies from.</param>
         protected virtual void Configure(IServiceProvider provider)
