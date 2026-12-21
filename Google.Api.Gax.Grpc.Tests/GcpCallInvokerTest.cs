@@ -174,13 +174,16 @@ public class GcpCallInvokerTest
 
 public class FakeGrpcAdapter : GrpcAdapter
 {
+    private readonly IScheduler _scheduler;
+
     public List<FakeChannel> CreatedChannels { get; } = new List<FakeChannel>();
 
-    public FakeGrpcAdapter() : base(ApiTransports.Grpc) { }
+    public FakeGrpcAdapter(IScheduler scheduler = null) : base(ApiTransports.Grpc) =>
+        _scheduler = scheduler;
 
     private protected override ChannelBase CreateChannelImpl(ServiceMetadata serviceMetadata, string endpoint, ChannelCredentials credentials, GrpcChannelOptions options)
     {
-        var channel = new FakeChannel(CreatedChannels.Count.ToString());
+        var channel = new FakeChannel(CreatedChannels.Count.ToString(), _scheduler);
         CreatedChannels.Add(channel);
         return channel;
     }
@@ -191,10 +194,10 @@ public class FakeChannel : ChannelBase
     public string Id { get; }
     public FakeCallInvoker CallInvoker { get; }
 
-    public FakeChannel(string id) : base("test-" + id)
+    public FakeChannel(string id, IScheduler scheduler = null) : base("test-" + id)
     {
         Id = id;
-        CallInvoker = new FakeCallInvoker(this);
+        CallInvoker = new FakeCallInvoker(this, scheduler);
     }
 
     public override CallInvoker CreateCallInvoker() => CallInvoker;
@@ -202,12 +205,15 @@ public class FakeChannel : ChannelBase
 
 public class FakeCallInvoker : CallInvoker
 {
+    private readonly IScheduler _scheduler;
+
     public FakeChannel Channel { get; }
     public List<(Method<SimpleRequest, SimpleResponse> Method, SimpleRequest Request)> Calls { get; } = new List<(Method<SimpleRequest, SimpleResponse>, SimpleRequest)>();
 
-    public FakeCallInvoker(FakeChannel channel)
+    public FakeCallInvoker(FakeChannel channel, IScheduler scheduler = null)
     {
         Channel = channel;
+        _scheduler = scheduler ?? SystemScheduler.Instance;
     }
 
     public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string host, CallOptions options, TRequest request)
@@ -226,17 +232,19 @@ public class FakeCallInvoker : CallInvoker
         throw new NotSupportedException($"Method type not supported in fake: {method.Type}");
     }
 
-    private AsyncUnaryCall<TResponse> CreateAsyncUnaryCall<TResponse>(TResponse response, int delayInMs) where TResponse : class =>
-        new AsyncUnaryCall<TResponse>(Task.Run(async () =>
-        {
-            if (delayInMs > 0)
-            {
-                // TODO(b/465532153): Replace this Task.Delay for implementation of the FakeScheduler
-                await Task.Delay(delayInMs);
-            }
+    private AsyncUnaryCall<TResponse> CreateAsyncUnaryCall<TResponse>(TResponse response, int delayInMs) where TResponse : class
+    {
+        Task<TResponse> responseTask = delayInMs > 0
+            ? DelayAndReturnAsync()
+            : Task.FromResult(response);
+        return new AsyncUnaryCall<TResponse>(responseTask, Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
 
+        async Task<TResponse> DelayAndReturnAsync()
+        {
+            await _scheduler.Delay(TimeSpan.FromMilliseconds(delayInMs), CancellationToken.None).ConfigureAwait(false);
             return response;
-        }), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
+        }
+    }
 
     public override TResponse BlockingUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string host, CallOptions options, TRequest request) => throw new NotImplementedException();
     public override AsyncClientStreamingCall<TRequest, TResponse> AsyncClientStreamingCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string host, CallOptions options) => throw new NotImplementedException();
