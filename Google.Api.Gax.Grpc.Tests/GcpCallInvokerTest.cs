@@ -28,11 +28,13 @@ public class GcpCallInvokerTest
     private const string BindMethodName = "/test.v1.TestService/BindMethod";
     private const string BoundMethodName = "/test.v1.TestService/BoundMethod";
     private const string BindAndBoundMethodName = "/test.v1.TestService/BindAndBoundMethod";
+    private const string BoundAndUnbindMethodName = "/test.v1.TestService/BoundAndUnbindMethod";
     private const string UnbindMethodName = "/test.v1.TestService/UnbindMethod";
 
     private static readonly Method<SimpleRequest, SimpleResponse> s_bindMethod = NewMethod("BindMethod");
     private static readonly Method<SimpleRequest, SimpleResponse> s_boundMethod = NewMethod("BoundMethod");
     private static readonly Method<SimpleRequest, SimpleResponse> s_bindAndBoundMethod = NewMethod("BindAndBoundMethod");
+    private static readonly Method<SimpleRequest, SimpleResponse> s_boundAndUnbindMethod = NewMethod("BoundAndUnbindMethod");
     private static readonly Method<SimpleRequest, SimpleResponse> s_unbindMethod = NewMethod("UnbindMethod");
 
     private static Method<SimpleRequest, SimpleResponse> NewMethod(string methodName) =>
@@ -47,6 +49,8 @@ public class GcpCallInvokerTest
             new MethodConfig { Name = { BoundMethodName }, Affinity = new AffinityConfig { Command = AffinityConfig.Types.Command.Bound, AffinityKey = "name" } },
             new MethodConfig { Name = { BindAndBoundMethodName }, Affinity = new AffinityConfig { Command = AffinityConfig.Types.Command.Bind, AffinityKey = "name" } },
             new MethodConfig { Name = { BindAndBoundMethodName }, Affinity = new AffinityConfig { Command = AffinityConfig.Types.Command.Bound, AffinityKey = "name" } },
+            new MethodConfig { Name = { BoundAndUnbindMethodName }, Affinity = new AffinityConfig { Command = AffinityConfig.Types.Command.Bound, AffinityKey = "name" } },
+            new MethodConfig { Name = { BoundAndUnbindMethodName }, Affinity = new AffinityConfig { Command = AffinityConfig.Types.Command.Unbind, AffinityKey = "name" } },
             new MethodConfig { Name = { UnbindMethodName }, Affinity = new AffinityConfig { Command = AffinityConfig.Types.Command.Unbind, AffinityKey = "name" } },
         }
     };
@@ -173,6 +177,51 @@ public class GcpCallInvokerTest
         Assert.Single(fakeAdapter.CreatedChannels);
         Assert.Equal(s_bindMethod, bindChannel.CallInvoker.Calls[0].Method);
         Assert.Equal(s_unbindMethod, bindChannel.CallInvoker.Calls[1].Method);
+    }
+
+    [Fact]
+    public async Task BoundAndUnbind_UsesBoundChannelAndUnbinds()
+    {
+        // Arrange
+        var scheduler = new FakeScheduler();
+        var fakeAdapter = new FakeGrpcAdapter(scheduler);
+        var invoker = new GcpCallInvoker(s_serviceMetadata, Target, s_credentials, s_options, s_apiConfig, fakeAdapter);
+        var key1 = "boundUnbindKey1";
+        var key2 = "boundUnbindKey2";
+
+        await scheduler.RunAsync(async () =>
+        {
+            // Bind key1 to channel 0 and key2 to channel 1 concurrently so two channels are created.
+            Task bind1 = invoker.AsyncUnaryCall(s_bindMethod, null, default, new SimpleRequest { Name = key1, TimeDelayMs = 5000 }).ResponseAsync;
+            Task bind2 = invoker.AsyncUnaryCall(s_bindMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 5000 }).ResponseAsync;
+            await Task.WhenAll(bind1, bind2);
+
+            // Keep channel 1 busy with a long-running bound call on key2 while channel 0 is idle.
+            Task busyChannel1 = invoker.AsyncUnaryCall(s_boundMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 5000 }).ResponseAsync;
+
+            // BoundAndUnbind on key2 should route to its bound channel (channel 1) despite channel 0 being idle,
+            // and unbind key2 upon completion while busyChannel1 is still in flight.
+            await invoker.AsyncUnaryCall(s_boundAndUnbindMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 1000 }).ResponseAsync;
+
+            // Now that key2 is unbound and channel 1 is still busy, a subsequent Bound call for key2 should use idle channel 0.
+            await invoker.AsyncUnaryCall(s_boundMethod, null, default, new SimpleRequest { Name = key2 }).ResponseAsync;
+
+            await busyChannel1;
+        });
+
+        // Assert
+        Assert.Equal(2, fakeAdapter.CreatedChannels.Count);
+        var channel0 = fakeAdapter.CreatedChannels[0];
+        var channel1 = fakeAdapter.CreatedChannels[1];
+
+        Assert.Equal(2, channel0.CallInvoker.Calls.Count);
+        Assert.Equal((s_bindMethod, key1), (channel0.CallInvoker.Calls[0].Method, channel0.CallInvoker.Calls[0].Request.Name));
+        Assert.Equal((s_boundMethod, key2), (channel0.CallInvoker.Calls[1].Method, channel0.CallInvoker.Calls[1].Request.Name));
+
+        Assert.Equal(3, channel1.CallInvoker.Calls.Count);
+        Assert.Equal((s_bindMethod, key2), (channel1.CallInvoker.Calls[0].Method, channel1.CallInvoker.Calls[0].Request.Name));
+        Assert.Equal((s_boundMethod, key2), (channel1.CallInvoker.Calls[1].Method, channel1.CallInvoker.Calls[1].Request.Name));
+        Assert.Equal((s_boundAndUnbindMethod, key2), (channel1.CallInvoker.Calls[2].Method, channel1.CallInvoker.Calls[2].Request.Name));
     }
 }
 
