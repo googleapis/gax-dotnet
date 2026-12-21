@@ -5,15 +5,16 @@
  * https://developers.google.com/open-source/licenses/bsd
  */
 
+using Google.Api.Gax.Grpc.Tests;
+using Google.Api.Gax.Testing;
+using Google.Protobuf;
 using Grpc.Core;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
-using Google.Protobuf;
-using Google.Api.Gax.Grpc.Tests;
-using System.Threading;
 
 namespace Google.Api.Gax.Grpc.Gcp.Tests;
 
@@ -94,26 +95,29 @@ public class GcpCallInvokerTest
         Assert.Equal(s_boundMethod, bindChannel.CallInvoker.Calls[1].Method);
     }
 
-    [Fact(Skip = "b/465532153")]
+    [Fact]
     public async Task BindAndBound_DiffRpc_DiffAffinity_NewChannel()
     {
         // Arrange
-        var fakeAdapter = new FakeGrpcAdapter();
+        var scheduler = new FakeScheduler();
+        var fakeAdapter = new FakeGrpcAdapter(scheduler);
         var invoker = new GcpCallInvoker(s_serviceMetadata, Target, s_credentials, s_options, s_apiConfig, fakeAdapter);
         var nonSharedKeyBound1 = "nonSharedKey1";
         var nonSharedKeyBound2 = "nonSharedKey2";
 
-        // Important to have the TimeDelayMs set here to make sure we mimic a long running task
+        // Important to have the TimeDelayMs set here to make sure we mimic a long running task.
         var bindRequest = new SimpleRequest { Name = nonSharedKeyBound1, TimeDelayMs = 5000 };
         var boundRequest = new SimpleRequest { Name = nonSharedKeyBound2, TimeDelayMs = 5000 };
 
-        // Bind and Bound RPCs need to run in parralel to be able to create a new Channel each based on the MaxConcurrentStreamsLowWatermark setting
-        Task task1 = invoker.AsyncUnaryCall(s_bindMethod, null, default, bindRequest).ResponseAsync;
-        Task task2 = invoker.AsyncUnaryCall(s_boundMethod, null, default, boundRequest).ResponseAsync;
+        // Bind and Bound RPCs need to run in parallel to be able to create a new Channel each based on the MaxConcurrentStreamsLowWatermark setting.
+        await scheduler.RunAsync(async () =>
+        {
+            Task task1 = invoker.AsyncUnaryCall(s_bindMethod, null, default, bindRequest).ResponseAsync;
+            Task task2 = invoker.AsyncUnaryCall(s_boundMethod, null, default, boundRequest).ResponseAsync;
 
-        await task1;
-        await task2;
-        
+            await Task.WhenAll(task1, task2);
+        });
+
         var bindChannel = fakeAdapter.CreatedChannels.First();
         var boundChannel = fakeAdapter.CreatedChannels.Last();
 
