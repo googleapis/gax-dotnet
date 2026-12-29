@@ -114,13 +114,10 @@ public class GcpCallInvokerTest
         var boundRequest = new SimpleRequest { Name = nonSharedKeyBound2, TimeDelayMs = 5000 };
 
         // Bind and Bound RPCs need to run in parallel to be able to create a new Channel each based on the MaxConcurrentStreamsLowWatermark setting.
-        await scheduler.RunAsync(async () =>
-        {
-            Task task1 = invoker.AsyncUnaryCall(s_bindMethod, null, default, bindRequest).ResponseAsync;
-            Task task2 = invoker.AsyncUnaryCall(s_boundMethod, null, default, boundRequest).ResponseAsync;
+        Task task1 = invoker.AsyncUnaryCall(s_bindMethod, null, default, bindRequest).ResponseAsync;
+        Task task2 = invoker.AsyncUnaryCall(s_boundMethod, null, default, boundRequest).ResponseAsync;
 
-            await Task.WhenAll(task1, task2);
-        });
+        await scheduler.RunAsync(() => Task.WhenAll(task1, task2));
 
         var bindChannel = fakeAdapter.CreatedChannels.First();
         var boundChannel = fakeAdapter.CreatedChannels.Last();
@@ -189,25 +186,26 @@ public class GcpCallInvokerTest
         var key1 = "boundUnbindKey1";
         var key2 = "boundUnbindKey2";
 
-        await scheduler.RunAsync(async () =>
-        {
-            // Bind key1 to channel 0 and key2 to channel 1 concurrently so two channels are created.
-            Task bind1 = invoker.AsyncUnaryCall(s_bindMethod, null, default, new SimpleRequest { Name = key1, TimeDelayMs = 5000 }).ResponseAsync;
-            Task bind2 = invoker.AsyncUnaryCall(s_bindMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 5000 }).ResponseAsync;
-            await Task.WhenAll(bind1, bind2);
+        // Bind key1 to channel 0 and key2 to channel 1 concurrently so two channels are created.
+        Task bind1 = invoker.AsyncUnaryCall(s_bindMethod, null, default, new SimpleRequest { Name = key1, TimeDelayMs = 5000 }).ResponseAsync;
+        Task bind2 = invoker.AsyncUnaryCall(s_bindMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 5000 }).ResponseAsync;
+        await scheduler.RunForSecondsAsync(5);
+        await Task.WhenAll(bind1, bind2);
 
-            // Keep channel 1 busy with a long-running bound call on key2 while channel 0 is idle.
-            Task busyChannel1 = invoker.AsyncUnaryCall(s_boundMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 5000 }).ResponseAsync;
+        // Keep channel 1 busy with a long-running bound call on key2 while channel 0 is idle.
+        Task busyChannel1 = invoker.AsyncUnaryCall(s_boundMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 5000 }).ResponseAsync;
 
-            // BoundAndUnbind on key2 should route to its bound channel (channel 1) despite channel 0 being idle,
-            // and unbind key2 upon completion while busyChannel1 is still in flight.
-            await invoker.AsyncUnaryCall(s_boundAndUnbindMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 1000 }).ResponseAsync;
+        // BoundAndUnbind on key2 should route to its bound channel (channel 1) despite channel 0 being idle,
+        // and unbind key2 upon completion while busyChannel1 is still in flight.
+        Task boundAndUnbind = invoker.AsyncUnaryCall(s_boundAndUnbindMethod, null, default, new SimpleRequest { Name = key2, TimeDelayMs = 1000 }).ResponseAsync;
+        await scheduler.RunForSecondsAsync(1);
+        await boundAndUnbind;
 
-            // Now that key2 is unbound and channel 1 is still busy, a subsequent Bound call for key2 should use idle channel 0.
-            await invoker.AsyncUnaryCall(s_boundMethod, null, default, new SimpleRequest { Name = key2 }).ResponseAsync;
+        // Now that key2 is unbound and channel 1 is still busy, a subsequent Bound call for key2 should use idle channel 0.
+        await invoker.AsyncUnaryCall(s_boundMethod, null, default, new SimpleRequest { Name = key2 }).ResponseAsync;
 
-            await busyChannel1;
-        });
+        await scheduler.RunForSecondsAsync(4);
+        await busyChannel1;
 
         // Assert
         Assert.Equal(2, fakeAdapter.CreatedChannels.Count);
